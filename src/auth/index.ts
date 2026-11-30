@@ -1,18 +1,28 @@
 /**
  * Prijava za chat server (jedini ulaz iz src/chat/server.ts u src/auth/).
  *
- * Baza korisnika: dok Sarin PostgreSQL sloj (src/core/baza/korisnici.ts) nije spojen, koristi se
- * memorijska baza – nalozi i sesije nestaju pri restartu servera.
- * TODO(Sara, auth-baza): zameniti sa napraviBazuKorisnika((await poveziVezu()).izvrsi).
+ * Baza korisnika: sa DATABASE_URL u .env – PostgreSQL (src/core/baza/korisnici.ts, tabele iz
+ * db/04-korisnici.sql); bez njega memorijska baza (nalozi i sesije nestaju pri restartu servera).
  */
 import type { BazaKorisnika } from "../core/baza/korisnici-tipovi.js";
+import { bazaKorisnikaIzOkruzenja } from "../core/baza/korisnici.js";
 import { napraviEntraKlijent, procitajPodesavanjaEntra } from "./entra.js";
 import { napraviMemorijskuBazu } from "./memorijska-baza.js";
 import { napraviRuterPrijave, zahtevajPrijavu, type EntraKlijent } from "./rute.js";
 
 type Okruzenje = Readonly<Record<string, string | undefined>>;
 
-export function napraviPrijavu(env: Okruzenje = process.env, baza: BazaKorisnika = napraviMemorijskuBazu()) {
+/** PostgreSQL kad je DATABASE_URL podešen, inače memorijska baza (razvoj bez baze). */
+function izaberiBazu(env: Okruzenje): BazaKorisnika {
+  if (env.DATABASE_URL?.trim()) {
+    console.log("[auth] korisnici i sesije: PostgreSQL (DATABASE_URL)");
+    return bazaKorisnikaIzOkruzenja(env);
+  }
+  console.log("[auth] DATABASE_URL nije podešen – korisnici i sesije u memoriji (nestaju pri restartu)");
+  return napraviMemorijskuBazu();
+}
+
+export function napraviPrijavu(env: Okruzenje = process.env, baza: BazaKorisnika = izaberiBazu(env)) {
   let entra: EntraKlijent | null = null;
   try {
     const p = procitajPodesavanjaEntra(env);
