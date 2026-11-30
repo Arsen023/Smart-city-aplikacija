@@ -14,6 +14,7 @@ import path from "node:path";
 import { z } from "zod";
 import { obradiOdgovor, napraviProcesor, UPUTSTVO_DIZAJNA } from "./a2ui-agent.js";
 import { sazmiZaA2ui, sistemskaPoruka, trebaA2uiUputstvo } from "./alati.js";
+import { napraviPrijavu } from "../auth/index.js";
 import { copilotKitRuter } from "./copilotkit.js";
 
 /** A2UI procesor (zvanični SDK) – pravi se jednom, katalog se ne menja. */
@@ -91,6 +92,10 @@ const OdgovorGroqSema = z.object({
 // ─── Chat server ────────────────────────────────────────────────────────────
 
 const app = express();
+// Prijava preko Microsoft Entra (src/auth/): kontrolna tabla je javna, chat (A i B) traži prijavu.
+const prijava = napraviPrijavu();
+app.use(prijava.ruter);
+app.use(["/api/chat", "/api/copilotkit"], prijava.zahtevaj);
 // Verzija B preko CopilotKit-a (src/chat/copilotkit.ts) – pre express.json, ruter sam čita telo zahteva.
 const copilotKit = copilotKitRuter(MCP_URL);
 if (copilotKit) app.use(copilotKit);

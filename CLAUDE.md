@@ -57,6 +57,8 @@ Razvojno okruženje je Windows + PowerShell. Komande koje predlažeš moraju da 
 | Zajedničko za prikaze | `src/zajednicko/` | zajedno | EAQI boje (`boje-eaqi.ts`), ID A2UI kataloga i imena komponenti (`a2ui-katalog.ts`), format vrednosti i „pre X min“ (`format.ts`), geometrija i boje grafikona (`geometrija.ts`) |
 | Chat aplikacija (naš MCP host) | `src/chat/` | Luka | Chat sa Groq-om (`server.ts`, port 3010), stranica sa prekidačem A/B (`ui/`), sandbox za ekrane verzije A (`sandbox/`, port 3011). Verzija B: AI sastavlja A2UI ekran (`a2ui-agent.ts`, zvanični SDK `@a2ui/agent` + naše provere), chat ga crta izvorno (`ui/a2ui-prikaz.ts`). Ne računa ništa: podatke uzima iz MCP alata |
 | Verzija B preko CopilotKit-a | `src/chat/copilotkit.ts`, `copilotkit-ekran.ts`, `src/chat/ui/copilot/` | Luka | CopilotKit runtime (`/api/copilotkit`, Groq + naš MCP server), agent `a2ui`: AI poziva MCP alate pa slaže raspored preko našeg alata `prikazi_ekran`; server dodaje podatke i proverava raspored (ugrađeni A2UI alat je isključen jer bi AI upisivao brojeve). React deo (katalog `katalog.tsx`) se učitava tek kad se izabere B. Zahtev ka Groq-u se skraćuje (`prilagodiZahtev`) zbog limita 8000 tokena/min |
+| Prijava (Microsoft Entra) | `src/auth/`, `src/core/baza/korisnici-tipovi.ts` | Luka | Samo Entra ID jedne organizacije (bez lokalnih naloga): `/auth/entra/prijava` → `/auth/entra/povratak`, sesija u httpOnly kolačiću (u bazi samo heš tokena), `/auth/ja`, `/auth/odjava`; `/api/chat` i `/api/copilotkit` bez prijave → 401, tabla je javna. Uputstvo: `docs/ENTRA.md` |
+| Baza korisnika i sesija | `src/core/baza/korisnici.ts`, `db/04-korisnici.sql` | Sara | Implementira `BazaKorisnika` iz `korisnici-tipovi.ts` (dok nije spojeno, `src/auth` koristi memorijsku bazu) |
 | Baza (voda) | `src/core/baza/`, `db/` | Sara | PostgreSQL: šema i istorija FishNET merenja (`db/`), čitanje preko `pg` (`src/core/baza/`), alati `get_water_*` (`src/server/voda-alati.ts`) |
 | Uvoz vazduha i vremena | `src/core/baza/uvoz/`, `db/03-vazduh-vreme.sql` | Luka | Open-Meteo (vreme, vazduh – model) i Sensor.Community (senzori) → tabele `merenje_vazduha`, `merenje_vremena`; sa `EKONET_IZVOR=baza` server uvozi sam (`src/server/periodicni-uvoz.ts`, `BAZA_UVOZ_MIN`) |
 | K1 nad bazom | `src/core/ekonet/baza.ts`, `src/core/baza/vazduh-vreme.ts` | Luka | `EKONET_IZVOR=baza`: stanice i merenja vazduha iz baze (prognoze se ne vraćaju kao merenja) |
@@ -75,6 +77,8 @@ Pravila zavisnosti:
 - `src/core/pravila/` nema I/O (bez mreže, fajlova i `Date.now()`; vreme dobija kao parametar).
 - `src/chat/` ne uvozi iz `src/core/`, `src/server/` ni `src/ui-*`: sa serverom razgovara samo preko MCP-a,
   kao bilo koji host. Chat model ne računa kategoriju – prepričava rezultat alata (pravila 1 i 7).
+  Izuzetak: chat server (`src/chat/server.ts`) koristi `src/auth/` za prijavu, a `src/auth/` jedini sme da
+  pristupa korisnicima i sesijama (`src/core/baza/korisnici*.ts`). Stranica (`src/chat/ui/`) ne vidi ni bazu ni tokene.
 
 Dogovoreni potpisi (menjaju se samo uz dogovor):
 
