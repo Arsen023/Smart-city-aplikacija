@@ -34,6 +34,7 @@
     "@a2ui/lit": "^0.15.0",
     "@a2ui/web_core": "^0.15.0",
     "@ai-sdk/openai-compatible": "^1.0.63",
+    "@azure/msal-node": "^7.2.3",
     "@copilotkit/a2ui-renderer": "^1.90.2",
     "@copilotkit/react-core": "^1.90.2",
     "@copilotkit/runtime": "^1.90.2",

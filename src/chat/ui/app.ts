@@ -23,6 +23,7 @@ import {
 } from "../alati.js";
 import { a2uiIzRezultata, prikaziA2ui, type A2uiIzAlata } from "./a2ui-prikaz.js";
 import { pokreniTablu } from "./dashboard.js";
+import { pokreniPrijavu } from "./prijava.js";
 import { imaEkran, prikaziEkran } from "./ekran.js";
 
 type Komponenta = { id: string; component: string } & Record<string, unknown>;
@@ -156,6 +157,7 @@ async function pitajModel(v: Verzija): Promise<OdgovorChata> {
     }),
   });
   const telo = (await odgovor.json()) as Partial<OdgovorChata> & { greska?: string };
+  if (odgovor.status === 401) sesijaIstekla();
   if (!odgovor.ok || !telo.poruka) throw new Error(telo.greska ?? "AI trenutno nije dostupan.");
   return { poruka: telo.poruka, a2ui: telo.a2ui };
 }
@@ -397,5 +399,9 @@ function pokreniKontrolnuTablu(k: Client) {
   void tabla.osvezi();
   setInterval(() => void tabla.osvezi(), 5 * 60_000);
 }
+
+// Prijava (Microsoft Entra): chat radi samo prijavljenom korisniku; tabla je javna.
+let sesijaIstekla: () => void = () => {};
+void pokreniPrijavu().then((p) => (sesijaIstekla = p.sesijaIstekla));
 
 void povezi();

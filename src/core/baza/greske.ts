@@ -9,7 +9,9 @@ export type KodGreskeBaze =
   /** Red iz baze nije očekivanog oblika. */
   | "neispravan_red"
   /** Traženi uređaj ne postoji. */
-  | "nepoznat_uredjaj";
+  | "nepoznat_uredjaj"
+  /** Korisnik sa tim Entra nalogom već postoji. */
+  | "zauzeto";
 
 export class GreskaBaze extends Error {
   readonly kod: KodGreskeBaze;
