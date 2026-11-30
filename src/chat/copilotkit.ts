@@ -6,6 +6,7 @@
  * Chat ne računa ništa: kategoriju računa src/core/pravila na MCP serveru (pravila 1 i 7). Ključ samo iz .env.
  */
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { provajderLlm } from "../zajednicko/llm-provajder.js";
 import { BuiltInAgent, CopilotRuntime, defineTool, InMemoryAgentRunner } from "@copilotkit/runtime/v2";
 import { createCopilotExpressHandler } from "@copilotkit/runtime/v2/express";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -126,12 +127,12 @@ export function prilagodiZahtev(telo: unknown, dozvoljeni: readonly string[]): u
 }
 
 /** fetch za Groq koji pre slanja prilagodi telo zahteva (vidi prilagodiZahtev). */
-function fetchZaNacin(dozvoljeni: readonly string[]): typeof fetch {
+function fetchZaNacin(dozvoljeni: readonly string[], dodatnaPolja: Record<string, unknown> = {}): typeof fetch {
   return async (ulaz, init) => {
     let telo: Record<string, unknown> | null = null;
     if (init?.body && typeof init.body === "string") {
       try {
-        telo = prilagodiZahtev(JSON.parse(init.body), dozvoljeni) as Record<string, unknown>;
+        telo = { ...(prilagodiZahtev(JSON.parse(init.body), dozvoljeni) as Record<string, unknown>), ...dodatnaPolja };
         const body = JSON.stringify(telo);
         if (process.env.COPILOTKIT_DEBUG) console.log(`[copilotkit] zahtev ka Groq-u: ${init.body.length} → ${body.length} znakova`);
         init = { ...init, body };
@@ -205,18 +206,20 @@ function alatEkrana(mcpUrl: string) {
 
 /** Express ruter sa CopilotKit runtime-om, ili null kad nema Groq ključa (chat verzije A radi i bez toga). */
 export function copilotKitRuter(mcpUrl: string, env: Okruzenje = process.env) {
-  const kljuc = env.GROQ_API_KEY;
+  // Provajder (Groq ili Gemini) bira LLM_PROVAJDER – src/zajednicko/llm-provajder.ts.
+  const llm = provajderLlm(env);
+  const kljuc = llm.kljuc;
   if (!kljuc) return null;
   // Bez slanja telemetrije CopilotKit-u (podrazumevano je uključena).
   process.env.COPILOTKIT_TELEMETRY_DISABLED ??= "true";
-  const model = env.GROQ_COPILOT_MODEL || "openai/gpt-oss-120b";
+  const model = llm.model("copilot");
 
   const agent = (ime: AgentCopilot, dodatno: Partial<ConstructorParameters<typeof BuiltInAgent>[0]> = {}) => {
     const groq = createOpenAICompatible({
-      name: "groq",
-      baseURL: "https://api.groq.com/openai/v1",
+      name: llm.ime,
+      baseURL: llm.baseUrl,
       apiKey: kljuc,
-      fetch: fetchZaNacin(ALATI_NACINA[ime]),
+      fetch: fetchZaNacin(ALATI_NACINA[ime], llm.dodatnaPolja),
     });
     return new BuiltInAgent({
       model: groq.chatModel(model),

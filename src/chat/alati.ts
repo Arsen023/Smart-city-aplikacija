@@ -213,7 +213,8 @@ export function sistemskaPoruka(verzija: Verzija): string {
 export interface ChatPoruka {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
-  tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>;
+  /** `extra_content`: Gemini „thought signature“ – vraća se modelu nepromenjen (vidi src/chat/server.ts). */
+  tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string }; extra_content?: Record<string, unknown> }>;
   tool_call_id?: string;
 }
 
