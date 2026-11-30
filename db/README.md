@@ -30,6 +30,28 @@ npm run baza:uvoz
 
 Oba SQL fajla mogu da se pokrenu više puta: ništa se ne briše i ne duplira.
 
+## Korisnici i prijava (Microsoft Entra)
+
+`04-korisnici.sql` pravi tabele `korisnik` i `sesija` za prijavu na chat. Pokreće se jednom, posle 01–03,
+u pgAdmin-u (Query Tool na bazi `smartcity`, otvori fajl pa Execute) ili:
+
+```powershell
+psql -U postgres -d smartcity -f db/04-korisnici.sql
+```
+
+- Prijava je **samo** preko Microsoft naloga jedne organizacije; lozinke se ne čuvaju. Registracija aplikacije u Entra: `docs/ENTRA.md`.
+- Korisnik se upisuje pri prvoj prijavi. Prepoznaje se po Entra `oid`; email je jedinstven bez obzira na velika i mala slova.
+- U tabeli `sesija` je samo SHA-256 heš tokena iz kolačića, nikad sam token.
+- Fajl sam daje prava ulozi `smartcity_app`, ako ona postoji.
+- Chat server koristi ovu bazu kad je `DATABASE_URL` podešen; bez njega korisnici i sesije su u memoriji.
+
+Provera posle prve prijave:
+
+```sql
+SELECT email, ime, poslednja_prijava FROM korisnik;
+SELECT korisnik_id, istice FROM sesija;
+```
+
 ## Pokretanje u pgAdmin-u
 
 1. Levo: **Servers → PostgreSQL → Databases**, desni klik → **Create → Database…**, ime `smartcity` → **Save**.

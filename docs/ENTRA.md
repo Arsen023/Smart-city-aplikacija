@@ -17,6 +17,8 @@ bilo ko. Kontrolna tabla ostaje javna. Korisnik se u bazu upisuje pri prvoj prij
 6. **Certificates & secrets → New client secret** → kopirajte *Value* (vidi se samo jednom) → `ENTRA_CLIENT_SECRET`.
 7. **API permissions:** podrazumevano `Microsoft Graph → User.Read` je dovoljno (koriste se `openid`, `profile`, `email`).
    Ako organizacija traži, administrator klikne **Grant admin consent**.
+8. Ako chat treba da koristi samo deo organizacije (npr. studenti na praksi): **Enterprise applications** →
+   ova aplikacija → **Properties → Assignment required = Yes**, pa u **Users and groups** dodati tu grupu.
 
 ## 2. `.env`
 
@@ -38,4 +40,5 @@ Tajna je samo u `.env` (koji se ne commituje). Kad sajt radi preko HTTPS-a: `AUT
 - `/api/chat` i `/api/copilotkit` bez prijave vraćaju 401.
 
 Kod: `src/auth/` (Luka), baza korisnika i sesija: `src/core/baza/korisnici.ts`, `db/04-korisnici.sql` (Sara).
-Dok baza nije spojena, server koristi memorijsku bazu (nalozi i sesije nestaju pri restartu).
+Sa `DATABASE_URL` u `.env` korisnici i sesije su u PostgreSQL-u (prvo pokrenuti `db/04-korisnici.sql`);
+bez njega server koristi memorijsku bazu (nalozi i sesije nestaju pri restartu).
