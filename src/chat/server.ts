@@ -14,6 +14,7 @@ import path from "node:path";
 import { z } from "zod";
 import { obradiOdgovor, napraviProcesor, UPUTSTVO_DIZAJNA } from "./a2ui-agent.js";
 import { sazmiZaA2ui, sistemskaPoruka, trebaA2uiUputstvo } from "./alati.js";
+import { provajderLlm } from "../zajednicko/llm-provajder.js";
 import { napraviPrijavu } from "../auth/index.js";
 import { copilotKitRuter } from "./copilotkit.js";
 
@@ -31,13 +32,15 @@ try {
 const CHAT_PORT = Number.parseInt(process.env.CHAT_PORT ?? "3010", 10);
 const SANDBOX_PORT = Number.parseInt(process.env.CHAT_SANDBOX_PORT ?? String(CHAT_PORT + 1), 10);
 const MCP_URL = process.env.CHAT_MCP_URL || "http://localhost:3001/mcp";
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const MODEL = process.env.GROQ_CHAT_MODEL || process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+// Provajder (Groq ili Gemini) bira LLM_PROVAJDER u .env – src/zajednicko/llm-provajder.ts.
+const LLM = provajderLlm(process.env);
+const GROQ_URL = `${LLM.baseUrl}/chat/completions`;
+const MODEL = LLM.model("chat");
 /**
  * Model za korak u kome AI sastavlja A2UI ekran (verzija B). Poseban model ima poseban Groq limit
  * (besplatni nivo: 8000 tokena/min po modelu), pa se ne troši limit chat modela i K3 saveta.
  */
-const A2UI_MODEL = process.env.GROQ_A2UI_MODEL || "openai/gpt-oss-120b";
+const A2UI_MODEL = LLM.model("a2ui");
 const TIMEOUT_MS = 20_000;
 
 const DIST = path.join(import.meta.dirname, "..", "..", "dist");
@@ -48,6 +51,9 @@ const PozivSema = z.object({
   id: z.string(),
   type: z.literal("function"),
   function: z.object({ name: z.string(), arguments: z.string() }),
+  // Gemini 3.x uz poziv alata šalje „thought signature“ (extra_content.google.thought_signature);
+  // mora da se vrati nepromenjen u sledećem zahtevu, inače Gemini odgovara HTTP 400.
+  extra_content: z.record(z.string(), z.unknown()).optional(),
 });
 
 const PorukaSema = z.object({
@@ -111,9 +117,9 @@ app.post("/api/chat", async (req: Request, res: Response) => {
     res.status(400).json({ greska: "Neispravan zahtev." });
     return;
   }
-  const kljuc = process.env.GROQ_API_KEY;
+  const kljuc = LLM.kljuc;
   if (!kljuc) {
-    res.status(500).json({ greska: "GROQ_API_KEY nije postavljen u .env." });
+    res.status(500).json({ greska: `${LLM.imeKljuca} nije postavljen u .env.` });
     return;
   }
 
@@ -138,16 +144,17 @@ app.post("/api/chat", async (req: Request, res: Response) => {
   const telo = JSON.stringify(
     sastaviEkran
       ? // Malo viša temperatura: raspored prati pitanje i ne izgleda uvek isto (provere ostaju iste).
-        { model: A2UI_MODEL, messages: [...sistem, ...sazmiZaA2ui(poruke, a2uiDelovi)], temperature: 0.5, max_tokens: 1800 }
+        { model: A2UI_MODEL, messages: [...sistem, ...sazmiZaA2ui(poruke, a2uiDelovi)], temperature: 0.5, max_tokens: 1800, ...LLM.dodatnaPolja }
       : {
           model: MODEL,
           messages: [...sistem, ...poruke],
           tools: alati,
           tool_choice: "auto",
           // Jedan alat po koraku: gpt-oss inače pokušava „multi_tool_use.parallel“, što Groq odbija (tool_use_failed).
-          parallel_tool_calls: false,
+          ...(LLM.iskljuciParalelneAlate ? { parallel_tool_calls: false } : {}),
           temperature: 0.2,
           max_tokens: 1024,
+          ...LLM.dodatnaPolja,
         },
   );
 
@@ -156,6 +163,7 @@ app.post("/api/chat", async (req: Request, res: Response) => {
     // Ponovni pokušaj (najviše jednom):
     // - 400 tool_use_failed: model je pogrešno sročio poziv alata;
     // - 429 rate_limit_exceeded: besplatni Groq nivo – sačekaj koliko Groq kaže (najviše 4 s).
+    // - 503: model preopterećen (Gemini „high demand“) – ista pauza.
     let odgovor: globalThis.Response | undefined;
     for (let pokusaj = 1; pokusaj <= 2; pokusaj++) {
       odgovor = await fetch(GROQ_URL, {
@@ -165,18 +173,23 @@ app.post("/api/chat", async (req: Request, res: Response) => {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (odgovor.ok) break;
+      // Groq: { error: {...} }; Gemini: [{ error: {...} }]
       const greska = await odgovor
         .clone()
         .json()
-        .then((t: { error?: { code?: string; failed_generation?: string } }) => t.error)
+        .then((t: unknown) => (Array.isArray(t) ? t[0] : t) as { error?: { code?: string | number; message?: string; failed_generation?: string } })
+        .then((t) => t?.error)
         .catch(() => undefined);
-      const kod = greska?.code;
+      const kod = typeof greska?.code === "string" ? greska.code : undefined;
+      // Kratak razlog greške (bez ključa i bez prompta) – za Gemini je to jedini trag šta nije u redu.
+      const razlog = !kod && greska?.message ? ` – ${greska.message.slice(0, 200)}` : "";
       // Za tool_use_failed Groq vraća šta je model pokušao (failed_generation) – kratko u log, bez ključa i bez prompta.
       const pokusao = greska?.failed_generation ? `; model je pokušao: ${greska.failed_generation.slice(0, 200)}` : "";
       console.error(
-        `[chat] Groq HTTP ${odgovor.status}${kod ? ` (${kod})` : ""} posle ${Date.now() - pocetak} ms, pokušaj ${pokusaj}${pokusao}`,
+        `[chat] ${LLM.naziv} HTTP ${odgovor.status}${kod ? ` (${kod})` : ""}${razlog} posle ${Date.now() - pocetak} ms, pokušaj ${pokusaj}${pokusao}`,
       );
-      if (odgovor.status === 429 && pokusaj === 1) {
+      // 503 = model trenutno preopterećen (Gemini) – kratka pauza pa još jedan pokušaj.
+      if ((odgovor.status === 429 || odgovor.status === 503) && pokusaj === 1) {
         const sekundi = Number.parseFloat(odgovor.headers.get("retry-after") ?? "2");
         await new Promise((r) => setTimeout(r, Math.min(Number.isFinite(sekundi) ? sekundi : 2, 4) * 1000));
         continue;
@@ -232,7 +245,7 @@ async function ispraviA2ui(zahtev: Record<string, unknown>, prethodni: string, r
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!r.ok) {
-      console.error(`[chat] ispravka A2UI: Groq HTTP ${r.status}`);
+      console.error(`[chat] ispravka A2UI: ${LLM.naziv} HTTP ${r.status}`);
       return null;
     }
     return OdgovorGroqSema.parse(await r.json()).choices[0].message.content ?? null;
